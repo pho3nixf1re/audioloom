@@ -110,12 +110,12 @@ binaries into `build/`:
 
 ```sh
 # Native binary for the current host
-go build -o build/audioloom .
+go build -o build/audioloom ./src
 
 # Cross-compile all release targets at once
-GOOS=linux  GOARCH=amd64 go build -o build/audioloom-linux-amd64 .
-GOOS=darwin GOARCH=amd64 go build -o build/audioloom-darwin-amd64 .
-GOOS=darwin GOARCH=arm64 go build -o build/audioloom-darwin-arm64 .
+GOOS=linux  GOARCH=amd64 go build -o build/audioloom-linux-amd64 ./src
+GOOS=darwin GOARCH=amd64 go build -o build/audioloom-darwin-amd64 ./src
+GOOS=darwin GOARCH=arm64 go build -o build/audioloom-darwin-arm64 ./src
 ```
 
 ### Without Nix (Linux / macOS)
@@ -136,10 +136,10 @@ Fetch Go dependencies, then build into `build/`:
 go mod download
 
 # Native binary for the current host
-go build -o build/audioloom .
+go build -o build/audioloom ./src
 
 # Cross-compile all release targets at once
-GOOS=linux  GOARCH=amd64 go build -o build/audioloom-linux-amd64 .
-GOOS=darwin GOARCH=amd64 go build -o build/audioloom-darwin-amd64 .
-GOOS=darwin GOARCH=arm64 go build -o build/audioloom-darwin-arm64 .
+GOOS=linux  GOARCH=amd64 go build -o build/audioloom-linux-amd64 ./src
+GOOS=darwin GOARCH=amd64 go build -o build/audioloom-darwin-amd64 ./src
+GOOS=darwin GOARCH=arm64 go build -o build/audioloom-darwin-arm64 ./src
 ```

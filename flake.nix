@@ -24,6 +24,7 @@
           pname = "audioloom";
           version = "0.1.0";
           src = ./.;
+          subPackages = [ "src" ];
           # Update this hash after `go mod vendor` by running `nix build` and
           # pasting the "got:" value printed in the error message.
           vendorHash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
