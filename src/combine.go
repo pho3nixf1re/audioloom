@@ -148,6 +148,8 @@ func combine(concatList, metadataPath, output string) error {
 		"-map_metadata", "1",
 		"-map_chapters", "1",
 		"-c", "copy",
+		"-movflags", "+faststart",
+		"-brand", "isom",
 		output,
 	}
 
@@ -172,6 +174,8 @@ func injectChapters(inputPath, metadataPath, outputPath string) error {
 		"-map_metadata", "1",
 		"-map_chapters", "1",
 		"-c", "copy",
+		"-movflags", "+faststart",
+		"-brand", "isom",
 		tmp,
 	}
 
