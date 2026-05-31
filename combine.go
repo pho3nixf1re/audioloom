@@ -28,6 +28,7 @@ func extractSegment(inputPath, outPath string, ch Chapter, reencode bool) error 
 		"-ss", fmt.Sprintf("%dms", ch.StartMs),
 		"-to", fmt.Sprintf("%dms", ch.EndMs),
 		"-i", inputPath,
+		"-map", "0:a", // audio only — skip embedded cover art / video streams
 	}
 	if reencode {
 		args = append(args, "-c:a", "aac", "-b:a", "128k")
