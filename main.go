@@ -12,7 +12,7 @@ import (
 )
 
 func main() {
-	orderPath := flag.String("order", "data/tandem_read.csv",
+	orderPath := flag.String("order", "",
 		"path to the tandem read CSV (book mapping + chapter order)")
 	output := flag.String("output", "combined.m4b",
 		"output M4B file path")
@@ -35,6 +35,12 @@ func main() {
 		os.Exit(0)
 	}
 
+	if *orderPath == "" {
+		fmt.Fprintln(os.Stderr, "audioloom: --order is required")
+		fmt.Fprintln(os.Stderr, "Run audioloom --help for usage.")
+		os.Exit(1)
+	}
+
 	if err := run(*orderPath, *output, *reencode, *fuzzyThreshold, *yes, *dryRun, *verbose); err != nil {
 		fmt.Fprintf(os.Stderr, "audioloom: %v\n", err)
 		os.Exit(1)
@@ -48,9 +54,9 @@ USAGE
   audioloom [flags]
 
 FLAGS
-  --order string
+  --order string (required)
         path to the tandem read CSV containing the book mapping and
-        chapter order (default "data/tandem_read.csv")
+        chapter order
   --output string
         output M4B file path (default "combined.m4b")
   --reencode
@@ -70,13 +76,13 @@ FLAGS
 
 EXAMPLES
   # Preview the chapter order without producing any output
-  audioloom --dry-run --reencode
+  audioloom --order ~/books/tandem_read.csv --dry-run --reencode
 
   # Produce the combined M4B (prompts for confirmation)
-  audioloom --reencode --output combined.m4b
+  audioloom --order ~/books/tandem_read.csv --reencode --output ~/books/combined.m4b
 
-  # Non-interactive run with a custom CSV path
-  audioloom --order ~/books/my_read.csv --reencode --yes
+  # Non-interactive run
+  audioloom --order ~/books/tandem_read.csv --reencode --yes --output ~/books/combined.m4b
 
 CSV FORMAT
   The CSV must begin with comment lines that map short IDs to .m4b files,

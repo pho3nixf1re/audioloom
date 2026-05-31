@@ -39,29 +39,30 @@ That's it — skip to [Data layout](#data-layout) to get started.
 
 ## Usage
 
+
 ```sh
 # Preview the resolved chapter table without producing any output
-audioloom --dry-run
+audioloom --order ~/books/tandem_read.csv --dry-run
 
 # Same, but silence the codec-incompatibility error (books have different
 # sample rates and will be re-encoded anyway)
-audioloom --dry-run --reencode
+audioloom --order ~/books/tandem_read.csv --dry-run --reencode
 
 # Produce the combined M4B, prompting for confirmation first
-audioloom --reencode --output combined.m4b
+audioloom --order ~/books/tandem_read.csv --reencode --output ~/books/combined.m4b
 
 # Skip the confirmation prompt (useful in scripts)
-audioloom --reencode --yes --output combined.m4b
+audioloom --order ~/books/tandem_read.csv --reencode --yes --output ~/books/combined.m4b
 ```
 
 > If you built from source and haven't placed the binary on your PATH, prefix
-> commands with the path (e.g. `./audioloom --dry-run`).
+> commands with the path (e.g. `./build/audioloom --order ...`).
 
 ### All flags
 
 | Flag | Default | Description |
 |---|---|---|
-| `--order` | `data/tandem_read.csv` | Path to the tandem-read CSV |
+| `--order` | *(required)* | Path to the tandem-read CSV |
 | `--output` | `combined.m4b` | Output file path |
 | `--reencode` | false | Re-encode audio to AAC (required when the two books have different codecs or sample rates) |
 | `--fuzzy-threshold` | `0.80` | Minimum similarity score for fuzzy chapter name matching |
