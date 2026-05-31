@@ -88,6 +88,17 @@ func buildConcatList(segmentPaths []string, tmpDir string) (string, error) {
 	return listPath, nil
 }
 
+// escapeFfmetadata escapes characters that have special meaning inside an
+// FFMETADATA1 value: backslash, equals, semicolon, hash, and newline.
+func escapeFfmetadata(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `=`, `\=`)
+	s = strings.ReplaceAll(s, `;`, `\;`)
+	s = strings.ReplaceAll(s, `#`, `\#`)
+	s = strings.ReplaceAll(s, "\n", `\n`)
+	return s
+}
+
 // buildFFMetadata produces an FFMETADATA1 file body.
 // Chapter timestamps are cumulative: each segment's duration is taken from
 // the JSON ms offsets (EndMs − StartMs) and laid end-to-end starting at 0.
@@ -112,7 +123,7 @@ func buildFFMetadata(rows []ResolvedRow) string {
 
 		fmt.Fprintf(&sb,
 			"[CHAPTER]\nTIMEBASE=1/1000\nSTART=%d\nEND=%d\ntitle=%s\n\n",
-			start, end, title,
+			start, end, escapeFfmetadata(title),
 		)
 	}
 	return sb.String()
@@ -135,6 +146,7 @@ func combine(concatList, metadataPath, output string) error {
 		"-i", metadataPath,
 		"-map", "0:a",
 		"-map_metadata", "1",
+		"-map_chapters", "1",
 		"-c", "copy",
 		output,
 	}
@@ -144,6 +156,31 @@ func combine(concatList, metadataPath, output string) error {
 		return fmt.Errorf("ffmpeg combine: %w\n%s", err, string(out))
 	}
 	return nil
+}
+
+// injectChapters writes chapter markers from a pre-built FFMETADATA1 file
+// into an existing M4B without re-encoding any audio. Because ffmpeg cannot
+// read and write the same file simultaneously, the output is written to a
+// temporary sibling file and then atomically renamed over outputPath.
+func injectChapters(inputPath, metadataPath, outputPath string) error {
+	tmp := outputPath + ".tmp.m4b"
+	args := []string{
+		"-y",
+		"-i", inputPath,
+		"-i", metadataPath,
+		"-map", "0:a",
+		"-map_metadata", "1",
+		"-map_chapters", "1",
+		"-c", "copy",
+		tmp,
+	}
+
+	cmd := exec.Command("ffmpeg", args...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("ffmpeg inject chapters: %w\n%s", err, string(out))
+	}
+	return os.Rename(tmp, outputPath)
 }
 
 // cleanup removes the temporary directory tree.

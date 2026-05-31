@@ -24,6 +24,8 @@ func main() {
 		"skip the confirmation prompt (non-interactive use)")
 	dryRun := flag.Bool("dry-run", false,
 		"print the validation table and exit without processing")
+	chaptersOnly := flag.Bool("chapters-only", false,
+		"inject chapter markers into an existing output file without re-encoding audio")
 	verbose := flag.Bool("verbose", false,
 		"print extra progress information")
 
@@ -41,7 +43,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := run(*orderPath, *output, *reencode, *fuzzyThreshold, *yes, *dryRun, *verbose); err != nil {
+	if err := run(*orderPath, *output, *reencode, *fuzzyThreshold, *yes, *dryRun, *chaptersOnly, *verbose); err != nil {
 		fmt.Fprintf(os.Stderr, "audioloom: %v\n", err)
 		os.Exit(1)
 	}
@@ -67,6 +69,10 @@ FLAGS
         (default 0.80)
   --dry-run
         print the resolved chapter table and exit without writing files
+  --chapters-only
+        inject chapter markers into an existing --output file without
+        re-encoding or re-extracting any audio; useful when the combined
+        file already exists but has missing or incorrect chapter metadata
   --yes
         skip the confirmation prompt (for non-interactive / scripted use)
   --verbose
@@ -83,6 +89,9 @@ EXAMPLES
 
   # Non-interactive run
   audioloom --order ~/books/tandem_read.csv --reencode --yes --output ~/books/combined.m4b
+
+  # Re-inject chapter markers into an existing combined file
+  audioloom --order ~/books/tandem_read.csv --chapters-only --output ~/books/combined.m4b
 
 CSV FORMAT
   The CSV must begin with comment lines that map short IDs to .m4b files,
@@ -106,7 +115,7 @@ func run(
 	orderPath, output string,
 	reencode bool,
 	fuzzyThreshold float64,
-	yes, dryRun, verbose bool,
+	yes, dryRun, chaptersOnly, verbose bool,
 ) error {
 	// ── Step 1: parse CSV ────────────────────────────────────────────────────
 	bookPaths, rows, err := parseCSV(orderPath)
@@ -145,7 +154,7 @@ func run(
 		}
 	}
 
-	// ── Step 2: load metadata + probe streams ────────────────────────────────
+	// ── Step 2: load metadata ────────────────────────────────────────────────
 	metas := make(map[string]BookMeta)
 	for id := range bookM4B {
 		bm, err := loadMeta(bookMetaPath[id])
@@ -158,38 +167,39 @@ func run(
 		}
 	}
 
-	streams := make(map[string]AudioStream)
-	for id, m4bPath := range bookM4B {
-		s, err := probeAudioStream(m4bPath)
-		if err != nil {
-			return fmt.Errorf("probe audio stream for %s: %w", id, err)
-		}
-		streams[id] = s
-		if verbose {
-			fmt.Printf("[%s] codec=%s  sample_rate=%s  channels=%d\n",
-				id, s.CodecName, s.SampleRate, s.Channels)
-		}
-	}
-
-	// ── Step 3: compatibility check ──────────────────────────────────────────
+	// ── Steps 3–3a: codec probe + compatibility (skipped for chapters-only) ──
 	var compatWarnings []string
-	if len(streams) >= 2 {
-		ids := sortedKeys(streams)
-		for i := 0; i < len(ids)-1; i++ {
-			for j := i + 1; j < len(ids); j++ {
-				ws := checkCompatibility(streams[ids[i]], streams[ids[j]])
-				for _, w := range ws {
-					compatWarnings = append(compatWarnings,
-						fmt.Sprintf("%s vs %s: %s", ids[i], ids[j], w))
+	if !chaptersOnly {
+		streams := make(map[string]AudioStream)
+		for id, m4bPath := range bookM4B {
+			s, err := probeAudioStream(m4bPath)
+			if err != nil {
+				return fmt.Errorf("probe audio stream for %s: %w", id, err)
+			}
+			streams[id] = s
+			if verbose {
+				fmt.Printf("[%s] codec=%s  sample_rate=%s  channels=%d\n",
+					id, s.CodecName, s.SampleRate, s.Channels)
+			}
+		}
+		if len(streams) >= 2 {
+			ids := sortedKeys(streams)
+			for i := 0; i < len(ids)-1; i++ {
+				for j := i + 1; j < len(ids); j++ {
+					ws := checkCompatibility(streams[ids[i]], streams[ids[j]])
+					for _, w := range ws {
+						compatWarnings = append(compatWarnings,
+							fmt.Sprintf("%s vs %s: %s", ids[i], ids[j], w))
+					}
 				}
 			}
 		}
-	}
-	if len(compatWarnings) > 0 && !reencode {
-		return fmt.Errorf(
-			"incompatible audio streams — re-run with --reencode to transcode:\n  %s",
-			strings.Join(compatWarnings, "\n  "),
-		)
+		if len(compatWarnings) > 0 && !reencode {
+			return fmt.Errorf(
+				"incompatible audio streams — re-run with --reencode to transcode:\n  %s",
+				strings.Join(compatWarnings, "\n  "),
+			)
+		}
 	}
 
 	// ── Step 4: match every CSV row to a chapter ─────────────────────────────
@@ -254,13 +264,35 @@ func run(
 		}
 	}
 
-	// ── Step 6: extract segments ─────────────────────────────────────────────
+	// ── Steps 6–8: build metadata file (shared by both paths) ────────────────
 	tmpDir, err := os.MkdirTemp("", "audioloom-*")
 	if err != nil {
 		return fmt.Errorf("create temp dir: %w", err)
 	}
 	defer cleanup(tmpDir)
 
+	metadataContent := buildFFMetadata(resolved)
+	metadataPath := filepath.Join(tmpDir, "metadata.ffmeta")
+	if err := os.WriteFile(metadataPath, []byte(metadataContent), 0o644); err != nil {
+		return fmt.Errorf("write ffmetadata: %w", err)
+	}
+
+	// ── Chapters-only path ────────────────────────────────────────────────────
+	if chaptersOnly {
+		if _, err := os.Stat(output); err != nil {
+			return fmt.Errorf("--chapters-only requires an existing file, but %q was not found", output)
+		}
+		if verbose {
+			fmt.Printf("Injecting %d chapter markers → %s\n", len(resolved), output)
+		}
+		if err := injectChapters(output, metadataPath, output); err != nil {
+			return fmt.Errorf("inject chapters: %w", err)
+		}
+		fmt.Printf("Done → %s\n", output)
+		return nil
+	}
+
+	// ── Full encode path ──────────────────────────────────────────────────────
 	segmentPaths := make([]string, 0, len(resolved))
 	for i, row := range resolved {
 		segPath := filepath.Join(tmpDir, fmt.Sprintf("seg_%04d.m4a", i))
@@ -275,16 +307,9 @@ func run(
 		segmentPaths = append(segmentPaths, segPath)
 	}
 
-	// ── Step 7: concat + metadata ─────────────────────────────────────────────
 	concatList, err := buildConcatList(segmentPaths, tmpDir)
 	if err != nil {
 		return fmt.Errorf("build concat list: %w", err)
-	}
-
-	metadataContent := buildFFMetadata(resolved)
-	metadataPath := filepath.Join(tmpDir, "metadata.ffmeta")
-	if err := os.WriteFile(metadataPath, []byte(metadataContent), 0o644); err != nil {
-		return fmt.Errorf("write ffmetadata: %w", err)
 	}
 
 	if verbose {
@@ -294,7 +319,6 @@ func run(
 		return fmt.Errorf("combine: %w", err)
 	}
 
-	// ── Step 8: done ─────────────────────────────────────────────────────────
 	fmt.Printf("Done → %s\n", output)
 	return nil
 }
