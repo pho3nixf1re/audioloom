@@ -66,8 +66,9 @@ audioloom --order ~/books/tandem_read.csv --reencode --yes --output ~/books/comb
 | `--output` | `combined.m4b` | Output file path |
 | `--reencode` | false | Re-encode audio to AAC (required when the two books have different codecs or sample rates) |
 | `--fuzzy-threshold` | `0.80` | Minimum similarity score for fuzzy chapter name matching |
-| `--yes` | false | Skip the `[y/N]` confirmation prompt |
 | `--dry-run` | false | Print the validation table and exit without writing any files |
+| `--chapters-only` | false | Inject chapter markers into an existing `--output` file without re-encoding any audio |
+| `--yes` | false | Skip the `[y/N]` confirmation prompt |
 | `--verbose` | false | Print ffprobe and extraction progress |
 
 
@@ -105,17 +106,24 @@ replacing the `.m4b` extension. Paths are resolved relative to the CSV file.
 nix develop        # enter a shell with go + ffmpeg pre-configured
 ```
 
-All commands below can then be run directly. To build and stage release
-binaries into `build/`:
+To build a local development binary for the current host:
 
 ```sh
-# Native binary for the current host
 go build -o build/audioloom ./src
+```
 
-# Cross-compile all release targets at once
-GOOS=linux  GOARCH=amd64 go build -o build/audioloom-linux-amd64 ./src
-GOOS=darwin GOARCH=amd64 go build -o build/audioloom-darwin-amd64 ./src
-GOOS=darwin GOARCH=arm64 go build -o build/audioloom-darwin-arm64 ./src
+To build and stage all release targets into `build/`:
+
+```sh
+./scripts/build-release.sh
+```
+
+This produces:
+
+```
+build/linux-amd64/audioloom
+build/darwin-amd64/audioloom
+build/darwin-arm64/audioloom
 ```
 
 ### Without Nix (Linux / macOS)
@@ -138,8 +146,8 @@ go mod download
 # Native binary for the current host
 go build -o build/audioloom ./src
 
-# Cross-compile all release targets at once
-GOOS=linux  GOARCH=amd64 go build -o build/audioloom-linux-amd64 ./src
-GOOS=darwin GOARCH=amd64 go build -o build/audioloom-darwin-amd64 ./src
-GOOS=darwin GOARCH=arm64 go build -o build/audioloom-darwin-arm64 ./src
+# Cross-compile all release targets manually
+GOOS=linux  GOARCH=amd64 go build -o build/linux-amd64/audioloom ./src
+GOOS=darwin GOARCH=amd64 go build -o build/darwin-amd64/audioloom ./src
+GOOS=darwin GOARCH=arm64 go build -o build/darwin-arm64/audioloom ./src
 ```

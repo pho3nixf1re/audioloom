@@ -29,12 +29,28 @@
           src = ./.;
           subPackages = [ "src" ];
           vendorHash = "sha256-kmZ/BUHGzvndrYr+/BBTx5V0C1s5K8OqX+BITnUpupE=";
-          postInstall = "mv $out/bin/src $out/bin/audioloom";
-          env = {
-            CGO_ENABLED = "0";
-          }
-          // (if goos != null then { GOOS = goos; } else { })
-          // (if goarch != null then { GOARCH = goarch; } else { });
+
+          # Override build and install so that:
+          #   - GOOS/GOARCH are set before `go build` for cross-compilation.
+          #   - `go build -o` names the binary `audioloom` regardless of the
+          #     source subdirectory name, avoiding the `src` → rename dance.
+          #   - Cross-compiled binaries land in $out/bin directly instead of
+          #     the GOOS_GOARCH subdirectory that `go install` would create.
+          buildPhase = ''
+            runHook preBuild
+            export CGO_ENABLED=0
+            ${if goos != null then "export GOOS=${goos}" else ""}
+            ${if goarch != null then "export GOARCH=${goarch}" else ""}
+            go build -trimpath -o audioloom ./src
+            runHook postBuild
+          '';
+
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out/bin
+            cp audioloom $out/bin/audioloom
+            runHook postInstall
+          '';
         };
     in
     {
