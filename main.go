@@ -217,7 +217,7 @@ func run(
 	}
 
 	// Optionally compare against ffprobe chapter list (non-fatal).
-	var probeWarnings []string
+	var probeWarnings, probeInfo []string
 	for id, m4bPath := range bookM4B {
 		pChapters, err := probeChapters(m4bPath)
 		if err != nil {
@@ -227,14 +227,17 @@ func run(
 			continue
 		}
 		bm := metas[id]
-		ws := validateAgainstProbe(bm.Chapters, pChapters, 1000)
+		ws, info := validateAgainstProbe(bm.Chapters, pChapters, bm.BrandIntroDurationMs, 1000)
 		for _, w := range ws {
 			probeWarnings = append(probeWarnings, fmt.Sprintf("[%s] %s", id, w))
+		}
+		for _, s := range info {
+			probeInfo = append(probeInfo, fmt.Sprintf("[%s] %s", id, s))
 		}
 	}
 
 	// ── Step 5: validation table + confirmation ───────────────────────────────
-	printValidationTable(resolved, compatWarnings, probeWarnings, lowConfCount)
+	printValidationTable(resolved, compatWarnings, probeWarnings, probeInfo, lowConfCount)
 
 	if dryRun {
 		return nil
@@ -355,7 +358,7 @@ func parseCSV(path string) (bookPaths map[string]string, rows [][]string, err er
 // stdout.
 func printValidationTable(
 	rows []ResolvedRow,
-	compatWarnings, probeWarnings []string,
+	compatWarnings, probeWarnings, probeInfo []string,
 	lowConfCount int,
 ) {
 	const (
@@ -413,6 +416,12 @@ func printValidationTable(
 		fmt.Println("\nffprobe vs metadata divergence warnings:")
 		for _, w := range probeWarnings {
 			fmt.Printf("  ! %s\n", w)
+		}
+	}
+	if len(probeInfo) > 0 {
+		fmt.Println("\nffprobe structural markers (informational, not extracted):")
+		for _, s := range probeInfo {
+			fmt.Printf("  i %s\n", s)
 		}
 	}
 }

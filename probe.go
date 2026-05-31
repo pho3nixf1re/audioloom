@@ -105,36 +105,63 @@ func checkCompatibility(a, b AudioStream) []string {
 	return warnings
 }
 
-// validateAgainstProbe compares JSON-derived chapter boundaries against
-// those reported by ffprobe. toleranceMs is the maximum allowed difference
-// (in ms) before a warning is emitted. All warnings are non-fatal.
-func validateAgainstProbe(jsonChapters []Chapter, pChapters []ProbeChapter, toleranceMs float64) []string {
-	var warnings []string
-
-	if len(jsonChapters) != len(pChapters) {
-		warnings = append(warnings, fmt.Sprintf(
-			"chapter count mismatch: metadata JSON has %d, ffprobe reports %d",
-			len(jsonChapters), len(pChapters),
-		))
+// validateAgainstProbe compares JSON-derived leaf chapters against those
+// reported by ffprobe, matching by normalised title rather than by index.
+//
+// brandIntroDurationMs is subtracted from each JSON start offset before
+// comparison: JSON offsets are measured from after the brand intro, while
+// ffprobe timestamps start at 0.
+//
+// Returns:
+//
+//	warnings – real problems: timing divergence > toleranceMs, or a JSON
+//	           chapter with no matching ffprobe entry.
+//	info     – structural Part markers present in ffprobe but absent from
+//	           the JSON leaf list; these are expected and not a problem.
+func validateAgainstProbe(
+	jsonChapters []Chapter,
+	pChapters []ProbeChapter,
+	brandIntroDurationMs int64,
+	toleranceMs float64,
+) (warnings, info []string) {
+	// Build a normalised-title → ProbeChapter lookup for the ffprobe set.
+	probeByTitle := make(map[string]ProbeChapter, len(pChapters))
+	for _, pc := range pChapters {
+		probeByTitle[normalise(pc.Tags.Title)] = pc
 	}
 
-	n := len(jsonChapters)
-	if len(pChapters) < n {
-		n = len(pChapters)
-	}
-	for i := 0; i < n; i++ {
-		jStartMs := float64(jsonChapters[i].StartMs)
+	// Match each JSON leaf chapter to its ffprobe counterpart by title.
+	matched := make(map[string]bool, len(jsonChapters))
+	for _, jc := range jsonChapters {
+		key := normalise(jc.Title)
+		pc, ok := probeByTitle[key]
+		if !ok {
+			warnings = append(warnings, fmt.Sprintf(
+				"chapter %q found in metadata but missing from ffprobe", jc.Title))
+			continue
+		}
+		matched[key] = true
 
+		// Adjust for brand-intro offset before comparing start positions.
+		adjustedMs := float64(jc.StartMs - brandIntroDurationMs)
 		var pStartSec float64
-		fmt.Sscanf(pChapters[i].StartTime, "%f", &pStartSec)
+		fmt.Sscanf(pc.StartTime, "%f", &pStartSec)
 		pStartMs := pStartSec * 1000.0
 
-		if math.Abs(jStartMs-pStartMs) > toleranceMs {
+		if math.Abs(adjustedMs-pStartMs) > toleranceMs {
 			warnings = append(warnings, fmt.Sprintf(
-				"chapter %d %q start diverges: metadata=%dms ffprobe=%.0fms",
-				i+1, jsonChapters[i].Title, jsonChapters[i].StartMs, pStartMs,
-			))
+				"chapter %q start diverges: metadata=%.0fms ffprobe=%.0fms",
+				jc.Title, adjustedMs, pStartMs))
 		}
 	}
-	return warnings
+
+	// Any unmatched ffprobe chapter is a structural Part marker.
+	for _, pc := range pChapters {
+		if !matched[normalise(pc.Tags.Title)] {
+			info = append(info, fmt.Sprintf(
+				"skipped structural marker %q (not a leaf chapter)", pc.Tags.Title))
+		}
+	}
+
+	return warnings, info
 }
