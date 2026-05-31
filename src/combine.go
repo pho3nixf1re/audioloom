@@ -19,23 +19,43 @@ type ResolvedRow struct {
 }
 
 // extractSegment cuts one chapter out of a source M4B and writes it to
-// outPath. -ss/-to are used as input options (fast seeking); with
-// --reencode the audio is transcoded to 128 kbps AAC, otherwise the
-// stream is copied without decoding.
+// outPath.
+//
+// Stream-copy mode (reencode=false): uses fast input seeking (-ss/-to before
+// -i) and copies the raw AAC packets. Only valid when both source books have
+// compatible codec/sample-rate (enforced by checkCompatibility).
+//
+// Re-encode mode (reencode=true): uses fast input seeking for position, then
+// decodes and re-encodes to AAC-LC at 44100 Hz / 128 kbps. Normalising to a
+// single sample rate here is essential — mixing 22050 Hz and 44100 Hz packets
+// in the concat demuxer causes decoder errors at segment boundaries.
+// The combine step can then stream-copy all segments without a second encode.
 func extractSegment(inputPath, outPath string, ch Chapter, reencode bool) error {
-	args := []string{
-		"-y",
-		"-ss", fmt.Sprintf("%dms", ch.StartMs),
-		"-to", fmt.Sprintf("%dms", ch.EndMs),
-		"-i", inputPath,
-		"-map", "0:a", // audio only — skip embedded cover art / video streams
-	}
+	dur := ch.EndMs - ch.StartMs
+	var args []string
 	if reencode {
-		args = append(args, "-c:a", "aac", "-b:a", "128k")
+		args = []string{
+			"-y",
+			"-ss", fmt.Sprintf("%dms", ch.StartMs),
+			"-i", inputPath,
+			"-t", fmt.Sprintf("%dms", dur),
+			"-map", "0:a",
+			"-c:a", "aac",
+			"-ar", "44100",
+			"-b:a", "128k",
+			outPath,
+		}
 	} else {
-		args = append(args, "-c", "copy")
+		args = []string{
+			"-y",
+			"-ss", fmt.Sprintf("%dms", ch.StartMs),
+			"-to", fmt.Sprintf("%dms", ch.EndMs),
+			"-i", inputPath,
+			"-map", "0:a",
+			"-c", "copy",
+			outPath,
+		}
 	}
-	args = append(args, outPath)
 
 	cmd := exec.Command("ffmpeg", args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -98,10 +118,15 @@ func buildFFMetadata(rows []ResolvedRow) string {
 	return sb.String()
 }
 
-// combine runs the two-step ffmpeg combine pass:
-//  1. Concat all segments via the concat demuxer.
-//  2. Inject the FFMETADATA1 chapter file as output metadata.
-func combine(concatList, metadataPath, output string, reencode bool) error {
+// combine concatenates all pre-processed segments and injects chapter
+// metadata into the final M4B.
+//
+// Segments are always stream-copied here. When --reencode was used,
+// extractSegment already normalised every segment to AAC-LC 44100 Hz so the
+// concat demuxer sees a homogeneous stream and no second encode is needed.
+// When stream-copy was used, checkCompatibility already confirmed the sources
+// are codec/rate compatible.
+func combine(concatList, metadataPath, output string) error {
 	args := []string{
 		"-y",
 		"-f", "concat",
@@ -110,13 +135,9 @@ func combine(concatList, metadataPath, output string, reencode bool) error {
 		"-i", metadataPath,
 		"-map", "0:a",
 		"-map_metadata", "1",
+		"-c", "copy",
+		output,
 	}
-	if reencode {
-		args = append(args, "-c:a", "aac", "-b:a", "128k")
-	} else {
-		args = append(args, "-c", "copy")
-	}
-	args = append(args, output)
 
 	cmd := exec.Command("ffmpeg", args...)
 	if out, err := cmd.CombinedOutput(); err != nil {

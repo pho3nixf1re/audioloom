@@ -290,7 +290,7 @@ func run(
 	if verbose {
 		fmt.Printf("Combining %d segments → %s\n", len(segmentPaths), output)
 	}
-	if err := combine(concatList, metadataPath, output, reencode); err != nil {
+	if err := combine(concatList, metadataPath, output); err != nil {
 		return fmt.Errorf("combine: %w", err)
 	}
 
