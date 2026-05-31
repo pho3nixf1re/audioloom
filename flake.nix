@@ -15,9 +15,12 @@
 
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f system);
 
-      # Helper: build audioloom for an explicit GOOS/GOARCH pair.
-      # Set vendorHash to the correct value after running:
-      #   nix build .#packages.x86_64-linux.default 2>&1 | grep 'got:'
+      # Helper: build audioloom, optionally cross-compiling to goos/goarch.
+      # Pass null for both to build natively for the current host.
+      #
+      # To obtain the correct vendorHash after changing dependencies:
+      #   nix build .#linux-amd64 2>&1 | grep "got:"
+      # then paste the printed hash as the vendorHash value below.
       crossBuild =
         pkgs: goos: goarch:
         pkgs.buildGoModule {
@@ -25,12 +28,13 @@
           version = "0.1.0";
           src = ./.;
           subPackages = [ "src" ];
-          # Update this hash after `go mod vendor` by running `nix build` and
-          # pasting the "got:" value printed in the error message.
-          vendorHash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-          CGO_ENABLED = "0";
-          GOOS = goos;
-          GOARCH = goarch;
+          vendorHash = "sha256-kmZ/BUHGzvndrYr+/BBTx5V0C1s5K8OqX+BITnUpupE=";
+          postInstall = "mv $out/bin/src $out/bin/audioloom";
+          env = {
+            CGO_ENABLED = "0";
+          }
+          // (if goos != null then { GOOS = goos; } else { })
+          // (if goarch != null then { GOARCH = goarch; } else { });
         };
     in
     {
