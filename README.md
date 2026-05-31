@@ -59,11 +59,17 @@ That's it — skip to [Data layout](#data-layout) to get started.
 nix develop        # enter a shell with go + ffmpeg pre-configured
 ```
 
-All commands below can then be run directly. To run a one-off command without
-entering the dev shell:
+All commands below can then be run directly. To build and stage release
+binaries into `build/`:
 
 ```sh
-nix develop --command go build -o audioloom .
+# Native binary for the current host
+go build -o build/audioloom .
+
+# Cross-compile all release targets at once
+GOOS=linux  GOARCH=amd64 go build -o build/audioloom-linux-amd64 .
+GOOS=darwin GOARCH=amd64 go build -o build/audioloom-darwin-amd64 .
+GOOS=darwin GOARCH=arm64 go build -o build/audioloom-darwin-arm64 .
 ```
 
 ### Without Nix (Linux / macOS)
@@ -78,10 +84,18 @@ sudo apt install golang ffmpeg
 brew install go ffmpeg
 ```
 
-Then fetch Go dependencies:
+Fetch Go dependencies, then build into `build/`:
 
 ```sh
 go mod download
+
+# Native binary for the current host
+go build -o build/audioloom .
+
+# Cross-compile all release targets at once
+GOOS=linux  GOARCH=amd64 go build -o build/audioloom-linux-amd64 .
+GOOS=darwin GOARCH=amd64 go build -o build/audioloom-darwin-amd64 .
+GOOS=darwin GOARCH=arm64 go build -o build/audioloom-darwin-arm64 .
 ```
 
 ---
